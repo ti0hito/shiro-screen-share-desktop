@@ -61,6 +61,7 @@ import {
 	Search,
 	Send,
 	Settings,
+	Shield,
 	ShieldAlert,
 	ShieldCheck,
 	SlidersHorizontal,
@@ -142,7 +143,20 @@ import {
 	setUserBadge,
 	ShiroUser,
 	updateProfile,
+	addRoomModerator,
+	addRoomWhitelist,
+	banRoomUser,
+	deleteRoom,
+	getRoomManageState,
+	removeRoomModerator,
+	removeRoomWhitelist,
+	type RoomManageState,
+	setRoomAccessMode,
+	transferRoomOwnership,
+	unbanRoomUser,
+	updateRoomRolePermissions,
 	updateRoomSettings,
+	updateRoomUserPermission,
 } from "./authManager";
 import { P2PManager } from "./p2pManager";
 import { Poller } from "./poller";
@@ -1070,6 +1084,7 @@ class ShiroApp {
 			["customRpcModal", () => this.setupCustomRpcModal()],
 			["friendsSystem", () => this.setupFriendsSystem()],
 			["roomSettingsModal", () => this.setupRoomSettingsModal()],
+			["roomManageModal", () => this.setupRoomManageModal()],
 			["joinByInviteModal", () => this.setupJoinByInviteModal()],
 			["roomInvitesToast", () => this.setupRoomInvitesToast()],
 			["friendRequestToast", () => this.setupFriendRequestToast()],
@@ -2179,10 +2194,21 @@ class ShiroApp {
 				copyBtn.innerHTML = `<i data-lucide="copy"></i>`;
 			}
 
+			const perms = this.currentRoom.myPermissions;
 			const inviteLinkBtn = document.getElementById("btn-open-invite-link");
 			if (inviteLinkBtn) {
-				// Sala privada: só o dono (o link dispensa a senha). Pública: qualquer membro
-				inviteLinkBtn.classList.toggle("hidden", !(isOwner || !this.currentRoom.isPrivate));
+				const canInvite = this.currentRoom.isFavorite
+					? perms?.canCreateInvites !== false
+					: isOwner || !this.currentRoom.isPrivate;
+				inviteLinkBtn.classList.toggle("hidden", !canInvite);
+			}
+
+			const btnManage = document.getElementById("btn-open-room-manage");
+			if (btnManage) {
+				const canOpenManage = Boolean(
+					this.currentRoom.isFavorite && (isOwner || perms?.canManageUsers || perms?.canManagePermissions),
+				);
+				btnManage.classList.toggle("hidden", !canOpenManage);
 			}
 
 			const copyInviteBtn = document.getElementById("btn-copy-invite-code");
@@ -2203,6 +2229,11 @@ class ShiroApp {
 					btnSettings.classList.add("hidden");
 				}
 			}
+
+			this.chatManager.setPermissions({
+				canChat: perms?.canChat ?? true,
+				canSendLinks: perms?.canSendLinks ?? true,
+			});
 		}
 
 		if (headerPill && headerRoomName) {
@@ -4117,8 +4148,13 @@ class ShiroApp {
 		const btnStart = document.getElementById("btn-start-stream") as HTMLButtonElement | null;
 		if (!btnStart) return;
 
-		// Permite abrir o seletor de fontes se o usuário estiver em uma sala
+		// Permite abrir o seletor de fontes se o usuário estiver em uma sala e tiver permissão
 		if (this.currentRoom) {
+			if (this.currentRoom.myPermissions?.canStream === false) {
+				btnStart.disabled = true;
+				btnStart.title = "Você não tem permissão para transmitir nesta sala";
+				return;
+			}
 			btnStart.disabled = false;
 			btnStart.title = "Escolha uma tela ou janela e inicie sua transmissão";
 		} else {
@@ -5265,7 +5301,8 @@ class ShiroApp {
 		this.showSystemNoticeToast({ id: `invite-${Date.now()}`, date: "Agora", ...notice });
 	}
 
-	private formatInviteExpiry(iso: string): string {
+	private formatInviteExpiry(iso: string | null | undefined, isPermanent?: boolean): string {
+		if (isPermanent || !iso) return "permanente (infinito)";
 		const ms = new Date(iso).getTime() - Date.now();
 		if (ms <= 0) return "expirado";
 		const hours = Math.floor(ms / 3_600_000);
@@ -5313,7 +5350,7 @@ class ShiroApp {
 					<div class="invite-link-item" data-code="${this.escapeHtml(inv.code)}">
 						<div class="invite-link-item-info">
 							<span class="invite-link-item-url">share.shirobot.xyz/i/${this.escapeHtml(inv.code)}</span>
-							<span class="invite-link-item-meta">${uses} · ${this.formatInviteExpiry(inv.expiresAt)} · por @${this.escapeHtml(inv.createdByUsername)}</span>
+							<span class="invite-link-item-meta">${uses} · ${this.formatInviteExpiry(inv.expiresAt, inv.isPermanent)} · por @${this.escapeHtml(inv.createdByUsername)}</span>
 						</div>
 						<button type="button" class="btn-copy-id invite-link-copy" title="Copiar link"><i data-lucide="copy"></i></button>
 						<button type="button" class="btn-copy-id invite-link-revoke" title="Desativar link"><i data-lucide="trash-2"></i></button>
@@ -5350,6 +5387,15 @@ class ShiroApp {
 			if (roomNameEl) roomNameEl.textContent = this.currentRoom.name;
 			form?.reset();
 			this.setCustomSelectValue("select-invite-duration", "24");
+			const me = getUser();
+			const isOwner = Boolean(
+				me && (this.currentRoom.ownerId === me.id || this.currentRoom.createdBy === me.username),
+			);
+			const allowPermanent = Boolean(this.currentRoom.isFavorite && isOwner);
+			const permOpt = document.getElementById("opt-invite-permanent") as HTMLOptionElement | null;
+			const permLi = document.getElementById("li-invite-permanent");
+			if (permOpt) permOpt.hidden = !allowPermanent;
+			if (permLi) permLi.classList.toggle("hidden", !allowPermanent);
 			if (errorEl) errorEl.textContent = "";
 			resultBox?.classList.add("hidden");
 			this.showModal(modal);
@@ -5397,6 +5443,7 @@ class ShiroApp {
 			const res = await createInviteLink({
 				roomId: this.currentRoom.roomId,
 				durationHours,
+				isPermanent: durationHours === -1,
 				maxUses,
 				customCode: customCode || undefined,
 			});
@@ -6103,6 +6150,7 @@ class ShiroApp {
 		const btnOpen = document.getElementById("btn-room-settings");
 		const btnClose = document.getElementById("btn-close-room-settings");
 		const btnCancel = document.getElementById("btn-cancel-room-settings");
+		const btnDeleteRoom = document.getElementById("btn-delete-room-settings") as HTMLButtonElement | null;
 		const form = document.getElementById("form-room-settings");
 
 		const inputName = document.getElementById("room-settings-name") as HTMLInputElement | null;
@@ -6320,9 +6368,317 @@ class ShiroApp {
 		});
 	}
 
-	// ------------------------------------------------------------------------------------------------------------------------------
 	//  MODAL: ENTRAR POR CÓDIGO DE CONVITE / ID
-	// ------------------------------------------------------------------------------------------------------------------------------
+	private setupRoomManageModal(): void {
+		const modal = document.getElementById("modal-room-manage");
+		const btnOpen = document.getElementById("btn-open-room-manage");
+		const btnClose = document.getElementById("btn-close-room-manage");
+		const errEl = document.getElementById("room-manage-error");
+		const okEl = document.getElementById("room-manage-success");
+
+		let currentState: RoomManageState | null = null;
+		let activeTab = "users";
+
+		const showMsg = (err?: string, ok?: string) => {
+			if (errEl) errEl.textContent = err || "";
+			if (okEl) {
+				okEl.textContent = ok || "";
+				okEl.classList.toggle("hidden", !ok);
+			}
+		};
+
+		const renderState = (state: RoomManageState) => {
+			currentState = state;
+			const isOwner = state.myPermissions?.role === "owner";
+
+			const wlToggle = document.getElementById("manage-whitelist-toggle") as HTMLInputElement | null;
+			if (wlToggle) wlToggle.checked = state.accessMode === "whitelist";
+
+			const wlList = document.getElementById("manage-whitelist-list");
+			if (wlList) {
+				wlList.innerHTML = state.whitelist.length
+					? state.whitelist
+							.map(
+								(u) => `<span class="manage-chip">@${this.escapeHtml(u.username)} <button type="button" class="manage-chip-del" data-wl-id="${this.escapeHtml(u.id)}" title="Remover">×</button></span>`,
+							)
+							.join("")
+					: `<span class="manage-sub">Nenhum usuário na whitelist.</span>`;
+				wlList.querySelectorAll<HTMLButtonElement>("[data-wl-id]").forEach((btn) => {
+					btn.addEventListener("click", async () => {
+						const res = await removeRoomWhitelist(state.roomId, btn.dataset.wlId!);
+						if (res.ok && res.manage) renderState(res.manage);
+						else showMsg(res.error);
+					});
+				});
+			}
+
+			const memList = document.getElementById("manage-members-list");
+			if (memList) {
+				const others = state.members.filter((m) => m.id !== state.ownerId && m.username !== state.createdBy);
+				memList.innerHTML = others.length
+					? others
+							.map(
+								(u) => `<div class="manage-user-row"><span>@${this.escapeHtml(u.username)}</span><div style="display:flex;gap:6px;"><button type="button" class="btn btn-secondary btn-xs" data-kick-id="${this.escapeHtml(u.id)}" data-kick-name="${this.escapeHtml(u.username)}">Expulsar</button><button type="button" class="btn btn-danger btn-xs" data-ban-id="${this.escapeHtml(u.id)}" data-ban-name="${this.escapeHtml(u.username)}">Banir</button></div></div>`,
+							)
+							.join("")
+					: `<span class="manage-sub">Nenhum outro membro conectado no momento.</span>`;
+				memList.querySelectorAll<HTMLButtonElement>("[data-kick-id]").forEach((btn) => {
+					btn.addEventListener("click", async () => {
+						const res = await kickUserFromRoom(state.roomId, btn.dataset.kickName!, btn.dataset.kickId!);
+						if (res.ok) {
+							const refreshed = await getRoomManageState(state.roomId);
+							if (refreshed.ok && refreshed.manage) renderState(refreshed.manage);
+							showMsg(undefined, "Usuário expulso.");
+						} else showMsg(res.error);
+					});
+				});
+				memList.querySelectorAll<HTMLButtonElement>("[data-ban-id]").forEach((btn) => {
+					btn.addEventListener("click", async () => {
+						const res = await banRoomUser(state.roomId, btn.dataset.banId!, btn.dataset.banName!);
+						if (res.ok && res.manage) {
+							renderState(res.manage);
+							showMsg(undefined, res.message || "Usuário banido.");
+						} else showMsg(res.error);
+					});
+				});
+			}
+
+			const blList = document.getElementById("manage-blacklist-list");
+			if (blList) {
+				blList.innerHTML = state.blacklist.length
+					? state.blacklist
+							.map(
+								(u) => `<span class="manage-chip is-banned">@${this.escapeHtml(u.username)} <button type="button" class="manage-chip-del" data-unban-id="${this.escapeHtml(u.id)}" title="Desbanir">Desbanir</button></span>`,
+							)
+							.join("")
+					: `<span class="manage-sub">Nenhum usuário banido.</span>`;
+				blList.querySelectorAll<HTMLButtonElement>("[data-unban-id]").forEach((btn) => {
+					btn.addEventListener("click", async () => {
+						const res = await unbanRoomUser(state.roomId, btn.dataset.unbanId!);
+						if (res.ok && res.manage) renderState(res.manage);
+						else showMsg(res.error);
+					});
+				});
+			}
+
+			const modsList = document.getElementById("manage-mods-list");
+			if (modsList) {
+				modsList.innerHTML = state.moderators.length
+					? state.moderators
+							.map(
+								(u) => `<span class="manage-chip">@${this.escapeHtml(u.username)} ${isOwner ? `<button type="button" class="manage-chip-del" data-mod-del="${this.escapeHtml(u.id)}" title="Remover Mod">×</button>` : ""}</span>`,
+							)
+							.join("")
+					: `<span class="manage-sub">Nenhum moderador definido.</span>`;
+				modsList.querySelectorAll<HTMLButtonElement>("[data-mod-del]").forEach((btn) => {
+					btn.addEventListener("click", async () => {
+						const res = await removeRoomModerator(state.roomId, btn.dataset.modDel!);
+						if (res.ok && res.manage) renderState(res.manage);
+						else showMsg(res.error);
+					});
+				});
+			}
+
+			const setCheck = (id: string, val: boolean) => {
+				const el = document.getElementById(id) as HTMLInputElement | null;
+				if (el) {
+					el.checked = Boolean(val);
+					el.disabled = !isOwner;
+				}
+			};
+			setCheck("perm-mod-stream", state.rolePermissions.moderator.canStream);
+			setCheck("perm-mod-chat", state.rolePermissions.moderator.canChat);
+			setCheck("perm-mod-links", state.rolePermissions.moderator.canSendLinks);
+			setCheck("perm-mod-invites", state.rolePermissions.moderator.canCreateInvites);
+			setCheck("perm-mod-users", state.rolePermissions.moderator.canManageUsers);
+			setCheck("perm-all-stream", state.rolePermissions.everyone.canStream);
+			setCheck("perm-all-chat", state.rolePermissions.everyone.canChat);
+			setCheck("perm-all-links", state.rolePermissions.everyone.canSendLinks);
+			setCheck("perm-all-invites", state.rolePermissions.everyone.canCreateInvites);
+
+			const userPermList = document.getElementById("manage-userperms-list");
+			if (userPermList) {
+				const triBtn = (uid: string, field: string, label: string, val: boolean | null) => {
+					const cls = val === true ? "is-allow" : val === false ? "is-deny" : "";
+					const txt = val === true ? "Permitir" : val === false ? "Negar" : "Herdar";
+					return `<button type="button" class="manage-tri-btn ${cls}" data-uperm-id="${this.escapeHtml(uid)}" data-uperm-field="${field}" data-uperm-val="${String(val)}">${label}: <strong>${txt}</strong></button>`;
+				};
+				userPermList.innerHTML = state.userPermissions.length
+					? state.userPermissions
+							.map(
+								(u) => `<div class="manage-userperm-card"><div class="manage-row-between"><strong>@${this.escapeHtml(u.username)}</strong><button type="button" class="manage-chip-del" data-uperm-clear="${this.escapeHtml(u.id)}">Limpar</button></div><div class="manage-tri-row">${triBtn(u.id, "canStream", "Transmitir", u.canStream)}${triBtn(u.id, "canChat", "Chat", u.canChat)}${triBtn(u.id, "canSendLinks", "Links", u.canSendLinks)}${triBtn(u.id, "canCreateInvites", "Convites", u.canCreateInvites)}</div></div>`,
+							)
+							.join("")
+					: `<span class="manage-sub">Nenhuma permissão individual configurada.</span>`;
+
+				userPermList.querySelectorAll<HTMLButtonElement>("[data-uperm-field]").forEach((btn) => {
+					btn.addEventListener("click", async () => {
+						if (!isOwner) return;
+						const cur = btn.dataset.upermVal;
+						const next = cur === "null" ? true : cur === "true" ? false : null;
+						const res = await updateRoomUserPermission(state.roomId, {
+							targetUserId: btn.dataset.upermId!,
+							[btn.dataset.upermField!]: next,
+						});
+						if (res.ok && res.manage) renderState(res.manage);
+						else showMsg(res.error);
+					});
+				});
+				userPermList.querySelectorAll<HTMLButtonElement>("[data-uperm-clear]").forEach((btn) => {
+					btn.addEventListener("click", async () => {
+						if (!isOwner) return;
+						const res = await updateRoomUserPermission(state.roomId, {
+							targetUserId: btn.dataset.upermClear!,
+							canStream: null,
+							canChat: null,
+							canSendLinks: null,
+							canCreateInvites: null,
+						});
+						if (res.ok && res.manage) renderState(res.manage);
+						else showMsg(res.error);
+					});
+				});
+			}
+
+			const fixedUrlEl = document.getElementById("manage-fixed-invite-url");
+			if (fixedUrlEl) {
+				fixedUrlEl.textContent = state.fixedInviteCode
+					? `https://share.shirobot.xyz/i/${state.fixedInviteCode}`
+					: "Nenhum convite permanente criado ainda (crie pelo botão 🔗)";
+			}
+
+			document.querySelectorAll<HTMLElement>("[data-manage-tab]").forEach((tabBtn) => {
+				const t = tabBtn.dataset.manageTab!;
+				if ((t === "permissions" || t === "ownership") && !isOwner) {
+					tabBtn.classList.add("hidden");
+				} else {
+					tabBtn.classList.remove("hidden");
+				}
+			});
+		};
+
+		const switchTab = (tab: string) => {
+			activeTab = tab;
+			document.querySelectorAll<HTMLElement>("[data-manage-tab]").forEach((b) => {
+				b.classList.toggle("active", b.dataset.manageTab === tab);
+			});
+			["users", "permissions", "invite", "ownership"].forEach((t) => {
+				document.getElementById(`manage-pane-${t}`)?.classList.toggle("hidden", t !== activeTab);
+			});
+		};
+
+		document.querySelectorAll<HTMLElement>("[data-manage-tab]").forEach((b) => {
+			b.addEventListener("click", () => switchTab(b.dataset.manageTab || "users"));
+		});
+
+		const openModal = async () => {
+			if (!this.currentRoom) return;
+			showMsg();
+			switchTab("users");
+			modal?.classList.remove("hidden");
+			this.refreshIcons();
+			const res = await getRoomManageState(this.currentRoom.roomId);
+			if (res.ok && res.manage) renderState(res.manage);
+			else showMsg(res.error || "Erro ao carregar painel.");
+		};
+		const closeModal = () => modal?.classList.add("hidden");
+
+		btnOpen?.addEventListener("click", () => void openModal());
+		btnClose?.addEventListener("click", closeModal);
+
+		document.getElementById("manage-whitelist-toggle")?.addEventListener("change", async (e) => {
+			if (!currentState) return;
+			const checked = (e.target as HTMLInputElement).checked;
+			const res = await setRoomAccessMode(currentState.roomId, checked ? "whitelist" : "open");
+			if (res.ok && res.manage) renderState(res.manage);
+			else showMsg(res.error);
+		});
+
+		document.getElementById("btn-manage-add-whitelist")?.addEventListener("click", async () => {
+			const inp = document.getElementById("manage-whitelist-input") as HTMLInputElement | null;
+			if (!currentState || !inp?.value.trim()) return;
+			const res = await addRoomWhitelist(currentState.roomId, inp.value.trim());
+			if (res.ok && res.manage) {
+				inp.value = "";
+				renderState(res.manage);
+			} else showMsg(res.error);
+		});
+
+		document.getElementById("btn-manage-add-mod")?.addEventListener("click", async () => {
+			const inp = document.getElementById("manage-mod-input") as HTMLInputElement | null;
+			if (!currentState || !inp?.value.trim()) return;
+			const res = await addRoomModerator(currentState.roomId, inp.value.trim());
+			if (res.ok && res.manage) {
+				inp.value = "";
+				renderState(res.manage);
+			} else showMsg(res.error);
+		});
+
+		const bindRoleCheck = (id: string, role: "moderator" | "everyone", field: string) => {
+			document.getElementById(id)?.addEventListener("change", async (e) => {
+				if (!currentState) return;
+				const val = (e.target as HTMLInputElement).checked;
+				const res = await updateRoomRolePermissions(currentState.roomId, { [role]: { [field]: val } });
+				if (res.ok && res.manage) renderState(res.manage);
+				else showMsg(res.error);
+			});
+		};
+		bindRoleCheck("perm-mod-stream", "moderator", "canStream");
+		bindRoleCheck("perm-mod-chat", "moderator", "canChat");
+		bindRoleCheck("perm-mod-links", "moderator", "canSendLinks");
+		bindRoleCheck("perm-mod-invites", "moderator", "canCreateInvites");
+		bindRoleCheck("perm-mod-users", "moderator", "canManageUsers");
+		bindRoleCheck("perm-all-stream", "everyone", "canStream");
+		bindRoleCheck("perm-all-chat", "everyone", "canChat");
+		bindRoleCheck("perm-all-links", "everyone", "canSendLinks");
+		bindRoleCheck("perm-all-invites", "everyone", "canCreateInvites");
+
+		document.getElementById("btn-manage-load-userperm")?.addEventListener("click", async () => {
+			const inp = document.getElementById("manage-userperm-input") as HTMLInputElement | null;
+			if (!currentState || !inp?.value.trim()) return;
+			const res = await updateRoomUserPermission(currentState.roomId, {
+				username: inp.value.trim(),
+				canChat: true,
+			});
+			if (res.ok && res.manage) {
+				inp.value = "";
+				renderState(res.manage);
+			} else showMsg(res.error);
+		});
+
+		document.getElementById("btn-copy-manage-fixed-invite")?.addEventListener("click", () => {
+			if (!currentState?.fixedInviteCode) return;
+			navigator.clipboard.writeText(`https://share.shirobot.xyz/i/${currentState.fixedInviteCode}`);
+			showMsg(undefined, "Link permanente copiado!");
+		});
+
+		document.getElementById("btn-manage-transfer")?.addEventListener("click", async () => {
+			const inp = document.getElementById("manage-transfer-input") as HTMLInputElement | null;
+			if (!currentState || !inp?.value.trim()) return;
+			const target = inp.value.trim().replace(/^@/, "");
+			if (!confirm(`Transferir posse da sala fixa "${currentState.name}" para @${target}?`)) return;
+			const res = await transferRoomOwnership(currentState.roomId, target);
+			if (res.ok) {
+				showMsg(undefined, res.message || "Posse transferida!");
+				closeModal();
+				await this.refreshRooms();
+			} else showMsg(res.error);
+		});
+
+		document.getElementById("btn-manage-delete-room")?.addEventListener("click", async () => {
+			if (!currentState) return;
+			if (!confirm(`Excluir permanentemente a sala fixa "${currentState.name}" e seu convite infinito?`)) return;
+			const res = await deleteRoom(currentState.roomId);
+			if (res.ok) {
+				closeModal();
+				this.currentRoom = null;
+				this.chatManager.leaveRoom();
+				this.updateCurrentRoomBanner();
+				await this.refreshRooms();
+			} else showMsg(res.error);
+		});
+	}
+
 	private setupJoinByInviteModal(): void {
 		const tabId = document.getElementById("tab-join-mode-id");
 		const tabInvite = document.getElementById("tab-join-mode-invite");
@@ -8496,7 +8852,7 @@ class ShiroApp {
 				nameAttr: PENDING,
 				icons: {
 					Sun, Moon, Monitor, Zap, Wifi, WifiOff, Target, RefreshCw,
-					AppWindow, ScreenShare, Video, PlayCircle, Volume1, Volume2, ShieldAlert, ShieldCheck,
+					AppWindow, ScreenShare, Video, PlayCircle, Volume1, Volume2, Shield, ShieldAlert, ShieldCheck,
 					VolumeX, MicOff, Radio, CheckCircle2, Play, Plus, Square, Loader2,
 					Settings, X, Power, User, Users, Lock, Eye, EyeOff, LogOut, Search,
 					ChevronLeft, ChevronRight, Check, Copy, Crown, MessageSquare, RotateCw, Sparkles, Globe,

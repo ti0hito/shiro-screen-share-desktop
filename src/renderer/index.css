@@ -4799,7 +4799,17 @@ body.is-resizing-sidebars .right-panel {
 .current-room-header-btns {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
+}
+
+.current-room-header-btns .btn-ghost.btn-xs {
+  padding: 4px 5px;
+  min-width: 26px;
+  height: 26px;
+}
+
+.current-room-header-btns .btn-danger-ghost.btn-xs {
+  margin-left: 4px;
 }
 
 .tab-badge-dot {
@@ -9336,6 +9346,188 @@ body.is-resizing-sidebars .right-panel {
   border-radius: 6px;
   margin-top: 2px;
   background: #09090d;
+}
+
+/* ── Painel de Gerenciamento de Sala Fixa ── */
+.modal-card-wide {
+  max-width: 560px;
+  width: 94vw;
+}
+
+.room-manage-body {
+  max-height: 76vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.room-manage-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #0d0d12;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.room-manage-tab {
+  border: none;
+  background: transparent;
+  color: #a1a1aa;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 7px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.room-manage-tab.active {
+  background: rgba(139, 92, 246, 0.22);
+  color: #f4f4f5;
+}
+
+.room-manage-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.room-manage-pane.hidden {
+  display: none;
+}
+
+.manage-section-card {
+  background: rgba(24, 24, 32, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.manage-danger-card {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(127, 29, 29, 0.14);
+}
+
+.manage-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.manage-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f4f4f5;
+}
+
+.manage-sub {
+  font-size: 11px;
+  color: #a1a1aa;
+  line-height: 1.4;
+}
+
+.manage-inline-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.manage-inline-form .auth-input {
+  flex: 1;
+  padding-left: 12px !important;
+}
+
+.manage-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.manage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #1c1c26;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+  color: #e4e4e7;
+}
+
+.manage-chip button {
+  border: none;
+  background: transparent;
+  color: #f87171;
+  cursor: pointer;
+  font-weight: 700;
+  padding: 0 2px;
+}
+
+.manage-perm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.manage-perm-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: #e4e4e7;
+  cursor: pointer;
+}
+
+.manage-userperm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.manage-userperm-row {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #111118;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.manage-userperm-selects {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.manage-userperm-selects label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: #a1a1aa;
+}
+
+.manage-userperm-selects select {
+  background: #1c1c26;
+  color: #f4f4f5;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 10.5px;
+}
+
+.room-settings-fixed-actions {
+  margin-top: -4px;
 }
 
 .chat-media-footer a {

@@ -325,6 +325,9 @@
                   <button id="btn-open-invite-link" class="btn btn-ghost btn-xs hidden" title="Criar link de convite">
                     <i data-lucide="link"></i>
                   </button>
+                  <button id="btn-open-room-manage" class="btn btn-ghost btn-xs hidden" title="Gerenciar Sala Fixa (Moderação e Permissões)">
+                    <i data-lucide="shield"></i>
+                  </button>
                   <button id="btn-room-settings" class="btn btn-ghost btn-xs hidden" title="Configurações da Sala (Proprietário)">
                     <i data-lucide="settings"></i>
                   </button>
@@ -1013,6 +1016,7 @@
                 <option value="24" selected>1 dia</option>
                 <option value="72">3 dias</option>
                 <option value="168">7 dias</option>
+                <option value="-1" id="opt-invite-permanent" hidden>♾️ Permanente (sala fixa)</option>
               </select>
               <button type="button" class="select-trigger">1 dia</button>
               <ul class="select-dropdown">
@@ -1022,6 +1026,7 @@
                 <li data-value="24" class="selected">1 dia</li>
                 <li data-value="72">3 dias</li>
                 <li data-value="168">7 dias</li>
+                <li data-value="-1" id="li-invite-permanent" class="hidden">♾️ Permanente (sala fixa)</li>
               </ul>
             </div>
           </div>
@@ -1639,10 +1644,16 @@
               <option value="3">Fixa por 3 dias</option>
               <option value="7">Fixa por 7 dias (1 semana)</option>
               <option value="14">Fixa por 14 dias (2 semanas)</option>
-              <option value="-1">⭐ Sala Favorita (Link Fixo Permanente — 1 por conta)</option>
+              <option value="-1">⭐ Sala Fixa Permanente (Sem expiração · Convite infinito — 1 por conta)</option>
             </select>
           </div>
-          <span class="input-hint" id="room-settings-pinned-hint">Salas fixas não são apagadas quando todos saem; a Sala Favorita mantém convite fixo permanente.</span>
+          <span class="input-hint" id="room-settings-pinned-hint">Salas fixas nunca são apagadas por inatividade e possuem convite infinito exclusivo.</span>
+        </div>
+
+        <div id="room-settings-fixed-actions" class="room-settings-fixed-actions hidden">
+          <button type="button" id="btn-open-room-manage" class="btn btn-secondary btn-sm" style="width:100%;">
+            <i data-lucide="shield"></i> <span>Gerenciar Sala Fixa (Usuários, Permissões e Posse)</span>
+          </button>
         </div>
 
         <!-- Código de Convite Direto -->
@@ -1665,14 +1676,154 @@
         <div id="room-settings-error" class="auth-error" role="alert"></div>
         <div id="room-settings-success" class="auth-success hidden" role="status"></div>
 
-        <div class="modal-actions">
-          <button type="button" id="btn-cancel-room-settings" class="btn btn-ghost">Fechar</button>
-          <button type="submit" id="btn-save-room-settings" class="btn btn-primary">
-            <span class="btn-text">Salvar Alterações</span>
-            <i data-lucide="loader-2" class="btn-spinner spin" style="display:none"></i>
+        <div class="modal-actions" style="justify-content:space-between;">
+          <button type="button" id="btn-delete-room-settings" class="btn btn-danger btn-sm hidden">
+            <i data-lucide="trash-2"></i> <span>Excluir Sala</span>
           </button>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <button type="button" id="btn-cancel-room-settings" class="btn btn-ghost">Fechar</button>
+            <button type="submit" id="btn-save-room-settings" class="btn btn-primary">
+              <span class="btn-text">Salvar Alterações</span>
+              <i data-lucide="loader-2" class="btn-spinner spin" style="display:none"></i>
+            </button>
+          </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ======================================================= -->
+  <!-- MODAL: PAINEL DE GERENCIAMENTO DA SALA FIXA             -->
+  <!-- ======================================================= -->
+  <div id="modal-room-manage" class="modal-overlay hidden">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h3><i data-lucide="shield"></i> Gerenciar Sala Fixa</h3>
+        <button id="btn-close-room-manage" class="modal-close-btn" type="button"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body room-manage-body">
+        <div class="room-manage-tabs" role="tablist">
+          <button type="button" class="room-manage-tab active" data-manage-tab="users">Usuários & Acesso</button>
+          <button type="button" class="room-manage-tab" data-manage-tab="permissions">Cargos & Permissões</button>
+          <button type="button" class="room-manage-tab" data-manage-tab="invite">Convite Infinito</button>
+          <button type="button" class="room-manage-tab" data-manage-tab="ownership">Posse & Excluir</button>
+        </div>
+
+        <div id="room-manage-error" class="auth-error" role="alert"></div>
+        <div id="room-manage-success" class="auth-success hidden" role="status"></div>
+
+        <!-- TAB: USUÁRIOS & ACESSO -->
+        <div id="manage-pane-users" class="room-manage-pane">
+          <div class="manage-section-card">
+            <div class="manage-row-between">
+              <div>
+                <div class="manage-title">Modo Whitelist</div>
+                <div class="manage-sub">Quando ativo, apenas Dono, Moderadores e usuários na Whitelist podem entrar.</div>
+              </div>
+              <label class="switch-toggle">
+                <input type="checkbox" id="manage-whitelist-toggle" />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="manage-section-card">
+            <div class="manage-title">Whitelist (Usuários Liberados)</div>
+            <div class="manage-inline-form">
+              <input type="text" id="manage-whitelist-input" class="auth-input" placeholder="@username do usuário" />
+              <button type="button" id="btn-manage-add-whitelist" class="btn btn-primary btn-sm">Adicionar</button>
+            </div>
+            <div id="manage-whitelist-list" class="manage-chip-list"></div>
+          </div>
+
+          <div class="manage-section-card">
+            <div class="manage-title">Membros Atuais na Sala (Expulsar / Banir)</div>
+            <div id="manage-members-list" class="manage-chip-list"></div>
+          </div>
+
+          <div class="manage-section-card">
+            <div class="manage-title">Blacklist (Banidos da Sala)</div>
+            <div id="manage-blacklist-list" class="manage-chip-list"></div>
+          </div>
+        </div>
+
+        <!-- TAB: CARGOS & PERMISSÕES -->
+        <div id="manage-pane-permissions" class="room-manage-pane hidden">
+          <div class="manage-section-card">
+            <div class="manage-title">👑 Dono</div>
+            <div class="manage-sub">Possui todos os poderes da sala (transferir posse, apagar sala, configurar cargos e moderação).</div>
+          </div>
+
+          <div class="manage-section-card">
+            <div class="manage-title">🛡️ Moderadores</div>
+            <div class="manage-inline-form">
+              <input type="text" id="manage-mod-input" class="auth-input" placeholder="@username para promover a moderador" />
+              <button type="button" id="btn-manage-add-mod" class="btn btn-secondary btn-sm">Promover</button>
+            </div>
+            <div id="manage-mods-list" class="manage-chip-list"></div>
+            <div class="manage-perm-grid" style="margin-top:8px;">
+              <label class="manage-perm-check"><input type="checkbox" id="perm-mod-stream" /> Abrir transmissões</label>
+              <label class="manage-perm-check"><input type="checkbox" id="perm-mod-chat" /> Falar no chat</label>
+              <label class="manage-perm-check"><input type="checkbox" id="perm-mod-links" /> Enviar/indexar links</label>
+              <label class="manage-perm-check"><input type="checkbox" id="perm-mod-invites" /> Criar convites</label>
+              <label class="manage-perm-check"><input type="checkbox" id="perm-mod-users" /> Banir / gerenciar whitelist</label>
+            </div>
+          </div>
+
+          <div class="manage-section-card">
+            <div class="manage-title">👥 @everyone (Padrão da Sala)</div>
+            <div class="manage-perm-grid">
+              <label class="manage-perm-check"><input type="checkbox" id="perm-all-stream" /> Abrir transmissões</label>
+              <label class="manage-perm-check"><input type="checkbox" id="perm-all-chat" /> Falar no chat</label>
+              <label class="manage-perm-check"><input type="checkbox" id="perm-all-links" /> Enviar/indexar links</label>
+              <label class="manage-perm-check"><input type="checkbox" id="perm-all-invites" /> Criar convites</label>
+            </div>
+          </div>
+
+          <div class="manage-section-card">
+            <div class="manage-title">👤 Permissões Individuais por Usuário</div>
+            <div class="manage-inline-form">
+              <input type="text" id="manage-userperm-input" class="auth-input" placeholder="@username" />
+              <button type="button" id="btn-manage-load-userperm" class="btn btn-secondary btn-sm">Adicionar / Editar</button>
+            </div>
+            <div id="manage-userperms-list" class="manage-userperm-list"></div>
+          </div>
+        </div>
+
+        <!-- TAB: CONVITE INFINITO -->
+        <div id="manage-pane-invite" class="room-manage-pane hidden">
+          <div class="manage-section-card">
+            <div class="manage-title">🔗 Convite Permanente Exclusivo</div>
+            <div class="manage-sub">Salas fixas têm direito a 1 convite infinito reservado. Este código não pode ser usado em nenhuma outra sala e só deixa de existir se a sala for excluída ou desfixada.</div>
+            <div class="invite-code-box" style="margin-top:8px;">
+              <code id="manage-fixed-invite-url">https://share.shirobot.xyz/i/...</code>
+              <button type="button" id="btn-copy-manage-fixed-invite" class="btn btn-secondary btn-sm">
+                <i data-lucide="copy"></i> <span>Copiar</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: POSSE & EXCLUIR -->
+        <div id="manage-pane-ownership" class="room-manage-pane hidden">
+          <div class="manage-section-card">
+            <div class="manage-title">🔄 Transferir Posse da Sala Fixa</div>
+            <div class="manage-sub">Transfere a posse para outro usuário. A sala continua fixa sob o novo dono (contando como a sala fixa dele) e você fica livre para criar outra sala fixa.</div>
+            <div class="manage-inline-form" style="margin-top:8px;">
+              <input type="text" id="manage-transfer-input" class="auth-input" placeholder="@username do novo dono" />
+              <button type="button" id="btn-manage-transfer" class="btn btn-primary btn-sm">Transferir Posse</button>
+            </div>
+          </div>
+
+          <div class="manage-section-card manage-danger-card">
+            <div class="manage-title">🗑️ Excluir Sala Permanentemente</div>
+            <div class="manage-sub">Remove a sala fixa e seu convite infinito imediatamente para todos.</div>
+            <button type="button" id="btn-manage-delete-room" class="btn btn-danger btn-sm" style="margin-top:8px;">
+              Excluir Sala Fixa
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 

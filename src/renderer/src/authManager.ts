@@ -349,7 +349,64 @@ export interface RoomInfo {
 	pinnedUntil?: string | Date | null;
 	isFavorite?: boolean;
 	fixedInviteCode?: string | null;
+	accessMode?: "open" | "whitelist";
+	moderators?: string[];
+	myPermissions?: EffectiveRoomPermissions;
 	createdAt?: string;
+}
+
+export interface EffectiveRoomPermissions {
+	role: "owner" | "moderator" | "everyone";
+	canStream: boolean;
+	canChat: boolean;
+	canSendLinks: boolean;
+	canCreateInvites: boolean;
+	canManageUsers: boolean;
+	canManagePermissions: boolean;
+	canDeleteRoom: boolean;
+	canTransferOwnership: boolean;
+}
+
+export interface RoomManageUser {
+	id: string;
+	username: string;
+	nickname?: string;
+	avatar?: string | null;
+	bannedAt?: string;
+	bannedBy?: string;
+}
+
+export interface RoomUserPermEntry extends RoomManageUser {
+	canStream: boolean | null;
+	canChat: boolean | null;
+	canSendLinks: boolean | null;
+	canCreateInvites: boolean | null;
+}
+
+export interface RoomManageState {
+	roomId: string;
+	name: string;
+	isFavorite: boolean;
+	ownerId?: string;
+	createdBy?: string;
+	fixedInviteCode?: string | null;
+	accessMode: "open" | "whitelist";
+	whitelist: RoomManageUser[];
+	blacklist: RoomManageUser[];
+	moderators: RoomManageUser[];
+	rolePermissions: {
+		everyone: { canStream: boolean; canChat: boolean; canSendLinks: boolean; canCreateInvites: boolean };
+		moderator: {
+			canStream: boolean;
+			canChat: boolean;
+			canSendLinks: boolean;
+			canCreateInvites: boolean;
+			canManageUsers: boolean;
+		};
+	};
+	userPermissions: RoomUserPermEntry[];
+	members: RoomManageUser[];
+	myPermissions: EffectiveRoomPermissions;
 }
 
 export async function getRooms(): Promise<{ ok: boolean; rooms: RoomInfo[] }> {
@@ -483,6 +540,84 @@ export async function updateRoomSettings(
 	return { ok: true, room: (result.data as any).room };
 }
 
+export async function deleteRoom(roomId: string): Promise<{ ok: boolean; error?: string }> {
+	const token = getToken();
+	if (!token || !window.api?.apiRequest) return { ok: false, error: "Não autenticado." };
+	const result = await window.api.apiRequest({
+		endpoint: `/api/rooms/delete/${encodeURIComponent(roomId)}`,
+		method: "DELETE",
+		token,
+	});
+	if (!result.ok) return { ok: false, error: (result.data as any)?.error ?? `Erro ${result.status}` };
+	return { ok: true };
+}
+
+async function roomManageReq(
+	endpoint: string,
+	method: "GET" | "POST" | "PATCH" | "DELETE",
+	body?: unknown,
+): Promise<{ ok: boolean; error?: string; message?: string; manage?: RoomManageState }> {
+	const token = getToken();
+	if (!token || !window.api?.apiRequest) return { ok: false, error: "Não autenticado." };
+	const result = await window.api.apiRequest({ endpoint, method, token, body });
+	const data = result.data as any;
+	if (!result.ok) return { ok: false, error: data?.error ?? `Erro ${result.status}` };
+	return { ok: true, message: data?.message, manage: data?.manage };
+}
+
+export const getRoomManageState = (roomId: string) =>
+	roomManageReq(`/api/rooms/manage/${encodeURIComponent(roomId)}`, "GET");
+
+export const banRoomUser = (roomId: string, targetUserId?: string, targetUsername?: string) =>
+	roomManageReq(`/api/rooms/manage/${encodeURIComponent(roomId)}/ban`, "POST", { targetUserId, targetUsername });
+
+export const unbanRoomUser = (roomId: string, targetUserId: string) =>
+	roomManageReq(`/api/rooms/manage/${encodeURIComponent(roomId)}/unban`, "POST", { targetUserId });
+
+export const setRoomAccessMode = (roomId: string, accessMode: "open" | "whitelist") =>
+	roomManageReq(`/api/rooms/manage/${encodeURIComponent(roomId)}/access`, "PATCH", { accessMode });
+
+export const addRoomWhitelist = (roomId: string, username: string) =>
+	roomManageReq(`/api/rooms/manage/${encodeURIComponent(roomId)}/whitelist`, "POST", { username });
+
+export const removeRoomWhitelist = (roomId: string, targetUserId: string) =>
+	roomManageReq(
+		`/api/rooms/manage/${encodeURIComponent(roomId)}/whitelist/${encodeURIComponent(targetUserId)}`,
+		"DELETE",
+	);
+
+export const updateRoomRolePermissions = (
+	roomId: string,
+	data: {
+		everyone?: Partial<RoomManageState["rolePermissions"]["everyone"]>;
+		moderator?: Partial<RoomManageState["rolePermissions"]["moderator"]>;
+	},
+) => roomManageReq(`/api/rooms/permissions/${encodeURIComponent(roomId)}/roles`, "PATCH", data);
+
+export const addRoomModerator = (roomId: string, username: string) =>
+	roomManageReq(`/api/rooms/permissions/${encodeURIComponent(roomId)}/moderators`, "POST", { username });
+
+export const removeRoomModerator = (roomId: string, targetUserId: string) =>
+	roomManageReq(
+		`/api/rooms/permissions/${encodeURIComponent(roomId)}/moderators/${encodeURIComponent(targetUserId)}`,
+		"DELETE",
+	);
+
+export const updateRoomUserPermission = (
+	roomId: string,
+	data: {
+		targetUserId?: string;
+		username?: string;
+		canStream?: boolean | null;
+		canChat?: boolean | null;
+		canSendLinks?: boolean | null;
+		canCreateInvites?: boolean | null;
+	},
+) => roomManageReq(`/api/rooms/permissions/${encodeURIComponent(roomId)}/user`, "PATCH", data);
+
+export const transferRoomOwnership = (roomId: string, username: string) =>
+	roomManageReq(`/api/rooms/permissions/${encodeURIComponent(roomId)}/transfer`, "POST", { username });
+
 export async function kickUserFromRoom(
 	roomId: string,
 	targetUsername: string,
@@ -542,7 +677,8 @@ export interface RoomInviteLink {
 	roomId: string;
 	createdBy: string;
 	createdByUsername: string;
-	expiresAt: string;
+	expiresAt: string | null;
+	isPermanent?: boolean;
 	/** null = sem limite de pessoas */
 	maxUses: number | null;
 	uses: number;
@@ -552,6 +688,7 @@ export interface RoomInviteLink {
 export async function createInviteLink(data: {
 	roomId: string;
 	durationHours: number;
+	isPermanent?: boolean;
 	maxUses: number | null;
 	customCode?: string;
 }): Promise<{ ok: boolean; error?: string; invite?: RoomInviteLink }> {

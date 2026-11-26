@@ -68,6 +68,8 @@ export class ChatManager {
 	private isLocalTyping = false;
 	private safeImageCache = new Map<string, boolean>();
 	private linkPreviewCache = new Map<string, any>();
+	private canChat = true;
+	private canSendLinks = true;
 	private replyingTo: ChatMessage | null = null;
 	private knownUsersById = new Map<string, ChatUser>();
 	private knownUsersByUsername = new Map<string, ChatUser>();
@@ -728,8 +730,15 @@ export class ChatManager {
 		form?.addEventListener("submit", (e) => {
 			e.preventDefault();
 			if (!input) return;
+			if (!this.canChat) return;
 			const text = input.value.trim().slice(0, ChatManager.MAX_MESSAGE_LENGTH);
 			if (!text) return;
+			if (!this.canSendLinks && /https?:\/\/\S+/i.test(text)) {
+				input.setCustomValidity("Você não tem permissão para enviar links nesta sala.");
+				input.reportValidity();
+				setTimeout(() => input.setCustomValidity(""), 2500);
+				return;
+			}
 			this.closeMentionPopover();
 			this.sendMessage(text);
 			input.value = "";
@@ -1960,6 +1969,34 @@ export class ChatManager {
 		if (lastIndex < text.length) {
 			container.appendChild(document.createTextNode(text.slice(lastIndex)));
 		}
+	}
+
+	public setPermissions(perms: { canChat?: boolean; canSendLinks?: boolean }): void {
+		this.canChat = perms.canChat !== false;
+		this.canSendLinks = perms.canSendLinks !== false;
+		const input = document.getElementById("input-chat-message") as HTMLInputElement | null;
+		const sendBtn = document.getElementById("btn-send-chat-message") as HTMLButtonElement | null;
+		const gifBtn = document.getElementById("btn-toggle-gif-picker") as HTMLButtonElement | null;
+		if (input) {
+			input.disabled = !this.canChat;
+			input.placeholder = !this.canChat
+				? "Você não tem permissão para falar no chat desta sala"
+				: !this.canSendLinks
+					? "Enviar mensagem na sala (links desativados)..."
+					: "Enviar mensagem na sala...";
+		}
+		if (sendBtn) sendBtn.disabled = !this.canChat;
+		if (gifBtn) gifBtn.disabled = !this.canChat;
+	}
+
+	private showPermissionNotice(msg: string): void {
+		const bar = document.getElementById("chat-typing-bar");
+		if (!bar) return;
+		bar.textContent = msg;
+		bar.classList.remove("hidden");
+		setTimeout(() => {
+			if (bar.textContent === msg) bar.classList.add("hidden");
+		}, 3000);
 	}
 
 	public setRoomMembers(members: ChatUser[]): void {
